@@ -350,6 +350,9 @@ namespace nest
   V_.{{ printer_no_origin.print(node) }} = __n.V_.{{ printer_no_origin.print(node) }};
 {%- endfor %}
 
+{%- if use_gap_junctions %}
+  gap_junction_step = __n.gap_junction_step;
+{%- endif %}
 {%- if has_state_vectors %}
   recordablesMap_.create(*this);
 {%- endif %}
@@ -489,7 +492,9 @@ void {{ neuronName }}::init_buffers_()
 
   B_.last_y_values.resize( nest::kernel().connection_manager.get_min_delay(), 0.0 );
 
+  B_.lag_ = 0;
   B_.sumj_g_ij_ = 0.0;
+  gap_junction_step = 0.0;
 {%- endif %}
 
 {%- if neuron.get_spike_input_ports() | length > 0 %}
@@ -743,6 +748,7 @@ void {{ neuronName }}::update(nest::Time const & origin, const long from, const 
 {%- if use_gap_junctions %}
     // B_.lag is needed by GSL stepping function to determine the current section
     B_.lag_ = lag;
+    gap_junction_step = 0.0;
 
 {%- if not gap_junction_membrane_potential_variable_is_numeric %}
 {#      in case V_m is solved analytically, need to compute __I_gap here so dV_m/dt can be computed below #}
