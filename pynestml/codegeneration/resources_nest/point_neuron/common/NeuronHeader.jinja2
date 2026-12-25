@@ -430,7 +430,7 @@ public:
   nest_port_t handles_test_event( nest::GapJunctionEvent&, nest_rport_t ) override;
   bool wfr_update( nest::Time const&, const long, const long ) override;
 
-  double gap_junction_step;
+  double gap_junction_step = 0.0;
 
 {%- endif %}
 
@@ -954,11 +954,11 @@ private:
     // -----------------------------------------------------------------------
 
     // remembers current lag for piecewise interpolation
-    long lag_;
+    long lag_ = 0;
     // remembers y_values from last wfr_update
     std::vector< double > last_y_values;
     // summarized gap weight
-    double sumj_g_ij_;
+    double sumj_g_ij_ = 0.0;
     // summarized coefficients of the interpolation polynomial
     std::vector< double > interpolation_coefficients;
 {%- endif %}
