@@ -251,7 +251,24 @@ class SynapsePostNeuronTransformer(Transformer):
             #   collect all the internal parameters
             #
 
-            # XXX: TODO
+            if new_synapse.get_internals_blocks():
+                all_declared_internals = [
+                    var.name
+                    for decl in new_synapse.get_internals_blocks()[0].get_declarations()
+                    for var in decl.get_variables()
+                ]
+            else:
+                all_declared_internals = []
+
+            syn_to_neuron_internals = [
+                v for v in recursive_vars_used if v in all_declared_internals
+            ]
+            syn_to_neuron_internals.extend(
+                [var for var in vars_used if var in all_declared_internals]
+            )
+            syn_to_neuron_internals = [
+                name for name in all_declared_internals if name in set(syn_to_neuron_internals)
+            ]
 
             #
             #   collect all ``continuous`` type input ports that are connected to postsynaptic neuron
@@ -323,7 +340,7 @@ class SynapsePostNeuronTransformer(Transformer):
                                                                var_name_suffix,
                                                                mode="move")
                 ASTUtils.add_suffix_to_variable_names(decls,
-                                                      variable_names=post_port_names + syn_to_neuron_state_vars + syn_to_neuron_params,
+                                                      variable_names=post_port_names + syn_to_neuron_state_vars + syn_to_neuron_params + syn_to_neuron_internals,
                                                       suffix=var_name_suffix,
                                                       altscope=synapse.get_scope())
                 ASTUtils.replace_post_moved_variable_names(decls, [name + var_name_suffix for name in post_connected_continuous_input_ports], post_variable_names)
@@ -358,13 +375,15 @@ class SynapsePostNeuronTransformer(Transformer):
                         post_receive_blocks = ASTUtils.get_on_receive_blocks_by_input_port_name(new_synapse, port.name)
                         for post_receive_block in post_receive_blocks:
                             stmts = post_receive_block.get_stmts_body().get_stmts()
+                            block_collected = []
                             for stmt in stmts:
                                 if stmt.is_small_stmt() \
                                    and stmt.small_stmt.is_assignment() \
-                                   and ASTUtils.depends_only_on_vars(stmt.small_stmt.get_assignment().rhs, recursive_vars_used + all_declared_params) \
+                                   and ASTUtils.depends_only_on_vars(stmt.small_stmt.get_assignment().rhs, recursive_vars_used + all_declared_params + all_declared_internals) \
                                    and stmt.small_stmt.get_assignment().get_variable().get_complete_name() in syn_to_neuron_params + syn_to_neuron_state_vars:
                                     Logger.log_message(None, -1, "\tMoving statement " + str(stmt).strip(), None, LoggingLevel.INFO)
 
+                                    block_collected.append(stmt)
                                     collected_on_post_stmts.append(stmt)
 
                                     stmt.scope = new_neuron.scope
@@ -372,16 +391,50 @@ class SynapsePostNeuronTransformer(Transformer):
                                     stmt.small_stmt.get_assignment().scope = new_neuron.scope
                                     stmt.small_stmt.get_assignment().get_variable().scope = new_neuron.scope
 
-                            for stmt in collected_on_post_stmts:
+                            for stmt in block_collected:
                                 stmts.pop(stmts.index(stmt))
 
             metadata[new_neuron.name]["extra_on_emit_spike_stmts_from_synapses"].extend(collected_on_post_stmts)
 
-            # XXX: TODO: add parameters used in stmts to parameters to be copied
+            for stmt in collected_on_post_stmts:
+                vars_used.extend(ASTUtils.collect_variable_names_in_expression(stmt.small_stmt.get_assignment().rhs))
 
             vars_used = list(set([str(v) for v in vars_used]))
-            syn_to_neuron_params.extend([v for v in vars_used if v in [p + var_name_suffix for p in all_declared_params]])
-            syn_to_neuron_params = list(set(syn_to_neuron_params))
+            syn_to_neuron_params.extend([v for v in vars_used if v in all_declared_params])
+            syn_to_neuron_internals.extend([v for v in vars_used if v in all_declared_internals])
+
+            # Transitive dependency closure: copied internals may reference other
+            # internals or parameters, and copied parameters may reference other
+            # parameters. Preserve original declaration order for CoCo #1294.
+            param_set = set(syn_to_neuron_params)
+            internal_set = set(syn_to_neuron_internals)
+            changed = True
+            while changed:
+                changed = False
+                for iv in list(internal_set):
+                    for internals_block in synapse.get_internals_blocks():
+                        for decl in ASTUtils.get_declarations_from_block(iv, internals_block):
+                            if decl.has_expression():
+                                for dep in ASTUtils.collect_variable_names_in_expression(decl.get_expression()):
+                                    dep_name = str(dep)
+                                    if dep_name in all_declared_internals and dep_name not in internal_set:
+                                        internal_set.add(dep_name)
+                                        changed = True
+                                    if dep_name in all_declared_params and dep_name not in param_set:
+                                        param_set.add(dep_name)
+                                        changed = True
+                for pv in list(param_set):
+                    for params_block in synapse.get_parameters_blocks():
+                        for decl in ASTUtils.get_declarations_from_block(pv, params_block):
+                            if decl.has_expression():
+                                for dep in ASTUtils.collect_variable_names_in_expression(decl.get_expression()):
+                                    dep_name = str(dep)
+                                    if dep_name in all_declared_params and dep_name not in param_set:
+                                        param_set.add(dep_name)
+                                        changed = True
+
+            syn_to_neuron_params = [name for name in all_declared_params if name in param_set]
+            syn_to_neuron_internals = [name for name in all_declared_internals if name in internal_set]
 
             #
             #   replace ``continuous`` type input ports that are connected to postsynaptic neuron with suffixed external variable references
@@ -417,6 +470,19 @@ class SynapsePostNeuronTransformer(Transformer):
                                             var_name_suffix=var_name_suffix,
                                             block_type=BlockType.PARAMETERS,
                                             mode="copy")
+
+            if syn_to_neuron_internals:
+                if not new_neuron.get_internals_blocks():
+                    ASTUtils.create_internal_block(new_neuron)
+
+                Logger.log_message(None, -1, "Copying internals from synapse to neuron...", None, LoggingLevel.INFO)
+                for internal_var in syn_to_neuron_internals:
+                    ASTUtils.move_decls(internal_var,
+                                        new_synapse.get_internals_blocks()[0],
+                                        new_neuron.get_internals_blocks()[0],
+                                        var_name_suffix=var_name_suffix,
+                                        block_type=BlockType.INTERNALS,
+                                        mode="copy")
 
             #
             #   add suffix to variables in moved update statements
