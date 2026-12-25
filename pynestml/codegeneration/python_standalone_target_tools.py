@@ -92,10 +92,9 @@ class PythonStandaloneTargetTools:
         parameters, internals, state = cls._get_model_parameters_and_state(nestml_file_name)
 
         if not parameters or not state:
-            Logger.log_message(None, -1,
-                               "An error occurred while creating the neuron for Python standalone target: " + nestml_file_name,
-                               None, LoggingLevel.ERROR)
-            sys.exit(1)
+            msg = "An error occurred while creating the neuron for Python standalone target: " + nestml_file_name
+            Logger.log_message(None, -1, msg, None, LoggingLevel.ERROR)
+            raise CodeGenerationException(msg)
         else:
             Logger.log_message(None, -1, "The model parameters were successfully queried from Python standalone target.",
                                None, LoggingLevel.INFO)

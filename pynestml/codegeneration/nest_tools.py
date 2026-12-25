@@ -26,6 +26,7 @@ import tempfile
 
 import semver
 
+from pynestml.exceptions.code_generation_exception import CodeGenerationException
 from pynestml.utils.logger import Logger
 from pynestml.utils.logger import LoggingLevel
 
@@ -90,7 +91,7 @@ try:
 except ModuleNotFoundError:
     nest_version = ""
 
-print(nest_version, file=sys.stderr)
+print("__NEST_VERSION__=" + nest_version, file=sys.stderr)
 """
 
         with tempfile.TemporaryDirectory() as tmp_dir_name:
@@ -101,13 +102,21 @@ print(nest_version, file=sys.stderr)
                 cmd = [sys.executable, f.name]
                 process = subprocess.Popen(cmd, cwd=cwd, stderr=subprocess.PIPE)
                 stdout, stderr = process.communicate()
-                nest_version = stderr.decode("UTF-8").strip()
+                nest_version = ""
+                for line in reversed(stderr.decode("UTF-8", errors="replace").splitlines()):
+                    stripped = line.strip()
+                    if stripped.startswith("__NEST_VERSION__="):
+                        nest_version = stripped.split("=", 1)[1].strip()
+                        break
 
         if nest_version == "":
-            Logger.log_message(None, -1,
-                               "An error occurred while importing the `nest` module in Python. Please check your NEST installation-related environment variables and paths, or specify ``nest_version`` manually in the code generator options.",
-                               None, LoggingLevel.ERROR)
-            sys.exit(1)
+            msg = (
+                "An error occurred while importing the `nest` module in Python. "
+                "Please check your NEST installation-related environment variables and paths, "
+                "or specify ``nest_version`` manually in the code generator options."
+            )
+            Logger.log_message(None, -1, msg, None, LoggingLevel.ERROR)
+            raise CodeGenerationException(msg)
 
         Logger.log_message(None, -1, "The NEST Simulator version was automatically detected as: " + nest_version, None,
                            LoggingLevel.INFO)
