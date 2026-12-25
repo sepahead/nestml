@@ -90,9 +90,14 @@ class NESTBuilder(Builder):
         if not self.option_exists("nest_path") or not self.get_option("nest_path"):
             try:
                 import nest
-            except ModuleNotFoundError:
-                Logger.log_message(None, -1, "An error occurred while importing the `nest` module in Python. Please check your NEST installation-related environment variables and paths, or specify ``nest_path`` manually in the code generator options.", None, LoggingLevel.ERROR)
-                sys.exit(1)
+            except ModuleNotFoundError as exc:
+                msg = (
+                    "An error occurred while importing the `nest` module in Python. "
+                    "Please check your NEST installation-related environment variables and paths, "
+                    "or specify ``nest_path`` manually in the code generator options."
+                )
+                Logger.log_message(None, -1, msg, None, LoggingLevel.ERROR)
+                raise InvalidPathException(msg) from exc
 
             if "build_info" in dir(nest):
                 nest_path = nest.build_info["prefix"]
