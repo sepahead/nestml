@@ -98,6 +98,10 @@ class NESTBuilder(Builder):
                 nest_path = nest.build_info["prefix"]
             else:
                 nest_path = nest.ll_api.sli_func("statusdict/prefix ::")
+            if isinstance(nest_path, str):
+                # Relocated conda-forge NEST builds can report a fixed-width
+                # prefix string padded with trailing NUL bytes.
+                nest_path = nest_path.rstrip("\x00")
             self.set_options({"nest_path": nest_path})
             Logger.log_message(None, -1, "The NEST Simulator installation path was automatically detected as: " + nest_path, None, LoggingLevel.INFO)
 
