@@ -1058,7 +1058,7 @@ class NESTCodeGenerator(CodeGenerator):
                 factor_expr = ModelParser.parse_expression(factor)
                 factor_expr.update_scope(neuron.get_scope())
                 factor_expr.accept(ASTSymbolTableVisitor())
-                assignment_str += "(" + self._printer_no_origin.print(factor_expr) + ") * "
+                assignment_str += "(" + NESTMLPrinter().print(factor_expr) + ") * "
 
             is_post_port = False
             if "__with_" in neuron.name:
@@ -1076,7 +1076,7 @@ class NESTCodeGenerator(CodeGenerator):
                 buffer_type = neuron.get_scope().resolve_to_symbol(inport.get_name(), SymbolKind.VARIABLE).get_type_symbol()
 
             assignment_str += str(inport)
-            if not buffer_type.print_nestml_type() in ["1.", "1.0", "1"]:
+            if not buffer_type.print_nestml_type() in ["1.", "1.0", "1", "real", "integer"]:
                 assignment_str += " / (1 " + buffer_type.print_nestml_type() + ")"
             ast_assignment = ModelParser.parse_assignment(assignment_str)
             ast_assignment.update_scope(neuron.get_scope())
